@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Attack Logs</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        table { border-collapse: collapse; width: 100%; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+        .export-button, .print-button {
+            margin-bottom: 10px;
+            padding: 8px 12px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        .export-button:hover, .print-button:hover {
+            background-color: #45a049;
+        }
+        .flex-container {
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+        .chart-box, .summary-box {
+            width: 48%;
+            min-width: 300px;
+        }
+        .pagination {
+            text-align: center;
+            margin: 20px 0;
+        }
+        .pagination a {
+            margin: 0 10px;
+            text-decoration: none;
+            color: #007bff;
+        }
+        .pagination strong {
+            font-size: 16px;
+            color: #000;
+        }
+        @media print {
+            table, .pagination, .export-button, .print-button {
+                display: none !important;
+            }
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <h1>🛡️ IIoT Attack Log Viewer</h1>
+
+    <div class="flex-container">
+        <div class="summary-box">
+            <h2>📊 攻击统计概览 (Attack Summary Overview)</h2>
+            <p><strong>📄 总记录数 (Total Records):</strong> {{ total }}</p>
+            <p><strong>🔐 攻击记录数 (Attack Records):</strong> {{ attack_count }}</p>
+            <p><strong>📌 各类型攻击统计 (Attack Type Count):</strong></p>
+            <ul>
+                {% for k, v in type_counts.items() %}
+                <li><strong>{{ k }}:</strong> {{ v }}</li>
+                {% endfor %}
+            </ul>
+
+            <h2>✅ 模型性能评估 (Overall Model Performance)</h2>
+            <p><strong>🎯 预测正确数 (Correct Predictions):</strong> {{ correct_count }}</p>
+            <p><strong>📈 准确率 (Accuracy):</strong> {{ accuracy }}%</p>
+            <ul style="margin-top: -10px; margin-left: 10px;">
+              <li>第一阶段准确率：<strong>{{ stage1_accuracy }}%</strong></li>
+              <li>第二阶段准确率：<strong>{{ stage2_accuracy }}%</strong></li>
+            </ul>
+
+            <p><strong>📉 被降级为 Unknown 的数量:</strong> {{ downgraded_unknown_count }}</p>
+
+            {% if downgraded_sources %}
+                <p>其中来源为：</p>
+                <ul>
+                {% for label, count in downgraded_sources.items() %}
+                     <li>{{ label }}: {{ count }}</li>
+                {% endfor %}
+                </ul>
+            {% endif %}
+
+
+            <h4>📊 分类评估指标 (Per-Class Metrics)</h4>
+            <table style="margin-top: 10px;">
+                <thead>
+                    <tr>
+                        <th>攻击类型<br>(Attack Type)</th>
+                        <th>准确率<br>(Precision)</th>
+                        <th>召回率<br>(Recall)</th>
+                        <th>F1 分数<br>(F1 Score)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for label in metric_labels %}
+                    {% if label != "unknown" %}
+                    <tr>
+                        <td>{{ label }}</td>
+                        <td>{{ precision[label] }}%</td>
+                        <td>{{ recall[label] }}%</td>
+                        <td>{{ f1[label] }}%</td>
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+
+<h4>📘 第一阶段指标 (Stage 1 Metrics)</h4>
+<table style="margin-top: 10px;">
+    <thead>
+        <tr>
+            <th>类型</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1 Score</th>
+        </tr>
+    </thead>
+    <tbody>
+{% for label in ["normal", "attack"] %}
+    {% set metrics = stage1_report.get(label) %}
+    {% if metrics is defined and metrics %}
+        <tr>
+            <td>{{ label }}</td>
+            <td>{{ (metrics['precision'] * 100) | round(1) }}%</td>
+            <td>{{ (metrics['recall'] * 100) | round(1) }}%</td>
+            <td>{{ (metrics['f1-score'] * 100) | round(1) }}%</td>
+        </tr>
+    {% endif %}
+{% endfor %}
+
+    </tbody>
+</table>
+
+
+<h4>📕 第二阶段指标 (Stage 2 Metrics)</h4>
+<table style="margin-top: 10px;">
+    <thead>
+        <tr>
+            <th>类型</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1 Score</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for label, metrics in stage2_report.items() %}
+            {% if label != 'accuracy' and label != 'macro avg' and label != 'weighted avg' and label != 'unknown' %}
+
+            <tr>
+                <td>{{ label }}</td>
+                <td>{{ (metrics['precision'] * 100) | round(1) }}%</td>
+                <td>{{ (metrics['recall'] * 100) | round(1) }}%</td>
+                <td>{{ (metrics['f1-score'] * 100) | round(1) }}%</td>
+            </tr>
+            {% endif %}
+        {% endfor %}
+    </tbody>
+</table>
+
+
+
+
+            <div style="height: 40px; border-bottom: 1px solid #ddd; margin-bottom: 10px;"></div>
+        </div>
+
+        <div class="chart-box">
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 10px;">
+                <form method="get" action="/export_pdf">
+                    <button class="export-button" type="submit">📝 导出 PDF 报告 (Export as PDF)</button>
+                </form>
+            </div>
+            <canvas id="attackChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('attackChart').getContext('2d');
+const attackChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+        labels: {{ chart_labels | safe }},
+        datasets: [
+            {
+                label: 'Actual',
+                data: {{ chart_actual | safe }},
+                backgroundColor: 'rgba(54, 162, 235, 0.5)',
+                stack: 'stackA'
+            },
+            {
+                label: 'Predicted',
+                data: {{ chart_predicted | safe }},
+                backgroundColor: 'rgba(255, 99, 132, 0.5)',
+                stack: 'stackB'
+            },
+            {
+                label: 'Downgraded to Unknown',
+                data: {{ chart_downgraded | safe }},
+                backgroundColor: 'rgba(160, 160, 160, 0.7)',
+                stack: 'stackB'  // ✅ 与 Predicted 同一个 stack
+            }
+        ]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: { position: 'top' },
+            title: {
+                display: true,
+                text: '预测 vs 实际攻击数量对比 (Predicted vs Actual Count)'
+            }
+        },
+        scales: {
+            x: { stacked: true },
+            y: { stacked: true }
+        }
+    }
+});
+
+
+    </script>
+
+    <style>
+        .filter-form {
+            margin-bottom: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 20px;
+        }
+        .filter-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 200px;
+        }
+        .filter-item label {
+            font-weight: bold;
+        }
+    </style>
+
+    <form method="get" action="/logs" class="filter-form">
+        <div class="filter-item">
+            <label for="device">设备筛选 (Device):</label>
+            <select name="device" onchange="this.form.submit()">
+                <option value="all" {% if selected_device == "all" %}selected{% endif %}>All</option>
+                {% for d in device_list %}
+                <option value="{{ d }}" {% if selected_device == d %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <label for="attack_type">攻击类型 (Attack Type):</label>
+            <select name="attack_type" onchange="this.form.submit()">
+                <option value="all" {% if selected_attack == "all" %}selected{% endif %}>All</option>
+                {% for a in attack_types %}
+                <option value="{{ a }}" {% if selected_attack == a %}selected{% endif %}>{{ a }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <label for="sort">排序依据 (Sort By):</label>
+            <select name="sort" onchange="this.form.submit()">
+                <option value="timestamp" {% if sort_by == "timestamp" %}selected{% endif %}>时间 (Time)</option>
+                <option value="device" {% if sort_by == "device" %}selected{% endif %}>设备 (Device)</option>
+            </select>
+        </div>
+        <div class="filter-item">
+            <label for="reverse">
+                <input type="checkbox" name="reverse" value="true" {% if reverse %}checked{% endif %} onchange="this.form.submit()">
+                倒序 (Descending)
+            </label>
+        </div>
+        <div class="filter-item">
+            <label for="correct_filter">预测正确 (Correct Prediction):</label>
+            <select name="correct_filter" onchange="this.form.submit()">
+                <option value="all" {% if correct_filter == "all" %}selected{% endif %}>All</option>
+                <option value="true" {% if correct_filter == "true" %}selected{% endif %}>✅ 正确 (Correct)</option>
+                <option value="false" {% if correct_filter == "false" %}selected{% endif %}>❌ 错误 (Wrong)</option>
+            </select>
+        </div>
+        <input type="hidden" name="page" value="{{ page }}">
+    </form>
+
+    <div class="pagination">
+        {% if page > 1 %}
+            <a href="/logs?page={{ page - 1 }}&device={{ selected_device }}&attack_type={{ selected_attack }}&correct_filter={{ correct_filter }}&sort={{ sort_by }}{% if reverse %}&reverse=true{% endif %}">⬅️ 上一页</a>
+        {% endif %}
+        <strong>📄 当前第 {{ page }} 页</strong>
+        {% if end < total %}
+            <a href="/logs?page={{ page + 1 }}&device={{ selected_device }}&attack_type={{ selected_attack }}&correct_filter={{ correct_filter }}&sort={{ sort_by }}{% if reverse %}&reverse=true{% endif %}">下一页 ➡️</a>
+        {% endif %}
+        <form onsubmit="goToPage(event)" style="display:inline; margin-left: 20px;">
+            跳转到第 <input type="number" id="pageInput" min="1" max="{{ total_pages }}" value="{{ page }}" style="width:60px;"> 页
+            <button type="submit">Go</button>
+        </form>
+    </div>
+
+    <script>
+        function goToPage(event) {
+            event.preventDefault();
+            const page = document.getElementById('pageInput').value;
+            const params = new URLSearchParams(window.location.search);
+            params.set('page', page);
+            params.set('device', "{{ selected_device }}");
+            params.set('attack_type', "{{ selected_attack }}");
+            params.set('correct_filter', "{{ correct_filter }}");
+            params.set('sort', "{{ sort_by }}");
+            {% if reverse %}
+            params.set('reverse', 'true');
+            {% endif %}
+            window.location.href = window.location.pathname + '?' + params.toString();
+        }
+    </script>
+
+    <div style="margin: 20px 0;">
+        <form method="get" action="/export">
+            <button class="export-button" type="submit">📥 导出日志 (Export Logs as CSV)</button>
+        </form>
+    </div>
+
+    <table>
+        <tr>
+            <th>Timestamp</th>
+            <th>Device</th>
+            <th>Attack Type</th>
+            <th>True Type</th>
+            <th>Correct?</th>
+            <th>Location</th>
+        </tr>
+        {% for log in logs %}
+        <tr>
+            <td>{{ log['timestamp'] }}</td>
+            <td>{{ log['device'] }}</td>
+            <td>{{ log['attack_type'] }}</td>
+            <td>{{ log['true_type'] }}</td>
+            <td>{% if log['correct'] %}✅{% else %}❌{% endif %}</td>
+            <td>{{ log['location'] }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</body>
+</html>
